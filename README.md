@@ -19,13 +19,14 @@ Students often want to learn practical skills but have limited access to afforda
 ## Features
 
 - Responsive marketing landing page with platform overview, categories, student profiles, benefits, and testimonials.
-- Demo registration and login with client-side validation and password visibility toggle.
+- Demo student registration and login with client-side validation, password visibility toggle, and remembered or tab-only sessions.
+- A frontend-only password recovery confirmation (no email is sent).
 - Personalized dashboard with profile completion, skills, incoming requests, active exchanges, and recent activity.
 - Searchable student discovery with working category filters and skill cards.
 - Student profiles with editable bio, school, skills offered, learning goals, and availability.
 - Incoming and sent exchange request management: accept, decline, or cancel.
 - Notifications with individual and bulk mark-as-read actions.
-- Browser `localStorage` persistence for demo accounts, session, requests, profiles, and notifications.
+- Browser `localStorage` persistence for demo accounts, requests, profiles, and notifications; session choice is stored separately.
 - Semantic page landmarks, keyboard focus states, and reduced-motion support.
 
 ## Technology stack
@@ -69,9 +70,11 @@ The frontend is organized as a single-page application to keep routing simple wi
    - Email: `maya@skillswap.demo`
    - Password: `swap123`
 
-   Or create a new demo account from the registration page.
+   Or create a new demo account from the registration page. Registration asks for your name, email, password, college, branch/department, and year of study. Choose **Remember me** to keep a login after closing the browser; leave it unchecked for a tab-only session.
 
-All demo accounts and changes are stored in the browser's local storage. To restore the original sample data, clear the site's local storage and reload the page.
+This is a frontend demonstration, not production authentication. Account and profile data are kept in browser storage, while passwords are PBKDF2-hashed with a per-account salt before being saved. Browser storage is still accessible to the user and scripts running on the same origin; there is no backend, trusted identity verification, or secure server session. Forgot password only displays an explanation: no reset email is sent and no password is changed. Serve the project from localhost or HTTPS for the browser's Web Crypto API.
+
+To try registration and login, create an account, log out using the icon at the bottom of the dashboard sidebar, and log in with the new credentials. Check duplicate email and invalid-field messages by submitting incomplete/invalid details or registering the same email again. To restore the original sample data, clear this site's local storage and session storage, then reload.
 
 ## Future backend integration plan
 

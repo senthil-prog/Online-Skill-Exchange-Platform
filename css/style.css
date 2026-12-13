@@ -286,12 +286,24 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .auth-quote strong { display: block; margin-top: 10px; color: white; }
 .auth-form-panel { display: grid; place-items: center; padding: 32px; }
 .auth-form { width: min(100%, 390px); }
+.auth-mobile-brand { display: none; }
 .auth-form h2 { margin: 0 0 8px; font-size: 27px; letter-spacing: -.8px; }
 .auth-form > p { margin: 0 0 27px; color: var(--muted); font-size: 12px; line-height: 1.7; }
 .auth-fields { display: grid; gap: 15px; }
+.auth-fields .field { min-width: 0; }
+.auth-hint { color: var(--muted); font-size: 10px; line-height: 1.4; }
+.auth-options { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #70798c; font-size: 11px; }
+.auth-options a { color: var(--primary); font-weight: 700; }
+.remember-option { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.remember-option input { width: 15px; height: 15px; margin: 0; accent-color: var(--primary); }
+.auth-submit:disabled { cursor: wait; opacity: .75; transform: none; }
+.auth-spinner { width: 14px; height: 14px; border: 2px solid #ffffff70; border-top-color: #fff; border-radius: 50%; animation: auth-spin .7s linear infinite; }
+@keyframes auth-spin { to { transform: rotate(360deg); } }
+.reset-message { color: #5b6275; font-size: 11px; line-height: 1.6; }
 .password-control { position: relative; }
 .password-control input { padding-right: 43px; }
 .password-toggle { position: absolute; top: 0; right: 0; width: 43px; height: 45px; border: 0; color: #888fa0; background: transparent; }
+.password-toggle:hover { color: var(--primary); }
 .auth-submit { width: 100%; margin-top: 4px; }
 .auth-switch { margin-top: 19px; color: var(--muted); font-size: 11px; text-align: center; }
 .auth-switch a { color: var(--primary); font-weight: 700; }
@@ -344,6 +356,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .auth-layout { grid-template-columns: 1fr; }
   .auth-side { display: none; }
   .auth-form-panel { min-height: 100vh; padding: 24px; }
+  .auth-mobile-brand { display: inline-flex; margin-bottom: 32px; }
   .mobile-menu { display: inline-grid; }
   .sidebar { width: 260px; transform: translateX(-105%); transition: transform .22s ease; box-shadow: 10px 0 30px #17203312; }
   .sidebar.open { transform: translateX(0); }
