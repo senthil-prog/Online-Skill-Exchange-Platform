@@ -2,6 +2,8 @@
   "use strict";
 
   const STORE = "skillswap-demo-v1";
+  const SESSION_STORE = `${STORE}-session`;
+  const PASSWORD_ITERATIONS = 210000;
   const CATEGORIES = ["All skills", "Technology", "Design", "Languages", "Business", "Creative", "Other"];
   const ICONS = {
     Technology: "bi-code-slash",
@@ -13,7 +15,7 @@
   };
   const SEED = {
     users: [
-      { id: "maya", name: "Maya Patel", email: "maya@skillswap.demo", password: "swap123", college: "University of California, Berkeley", major: "Computer Science", bio: "Curious computer science student who loves building useful things and helping others get started with code. Always up for a good learning session.", offered: [{ name: "Python", category: "Technology", level: "Advanced" }, { name: "Data analysis", category: "Technology", level: "Intermediate" }], wanted: ["Java", "Public speaking"], availability: "Weekday evenings", location: "Berkeley, CA", color: "lavender" },
+      { id: "maya", name: "Maya Patel", email: "maya@skillswap.demo", passwordSalt: "skillswap-demo-seed-v1", passwordHash: "1e516f4520100a6a18f962eb6a03b2e533c11066a4daa7692570506bcb5216a5", college: "University of California, Berkeley", major: "Computer Science", year: "3", bio: "Curious computer science student who loves building useful things and helping others get started with code. Always up for a good learning session.", offered: [{ name: "Python", category: "Technology", level: "Advanced" }, { name: "Data analysis", category: "Technology", level: "Intermediate" }], wanted: ["Java", "Public speaking"], availability: "Weekday evenings", location: "Berkeley, CA", color: "lavender" },
       { id: "leo", name: "Leo Kim", email: "leo@skillswap.demo", college: "Stanford University", major: "Software Engineering", bio: "Building thoughtful software, one project at a time. I enjoy making Java approachable for beginners.", offered: [{ name: "Java", category: "Technology", level: "Advanced" }, { name: "Algorithms", category: "Technology", level: "Intermediate" }], wanted: ["Python", "UI design"], availability: "Weekends", location: "Palo Alto, CA", color: "mint" },
       { id: "sophia", name: "Sophia Chen", email: "sophia@skillswap.demo", college: "California College of the Arts", major: "Interaction Design", bio: "Design student exploring how small thoughtful details can make digital products feel human.", offered: [{ name: "Figma", category: "Design", level: "Advanced" }, { name: "UI design", category: "Design", level: "Intermediate" }], wanted: ["React", "Photography"], availability: "Flexible", location: "San Francisco, CA", color: "rose" },
       { id: "james", name: "James Rivera", email: "james@skillswap.demo", college: "San Francisco State University", major: "Business Administration", bio: "I help student founders tell a clearer story and turn big ideas into doable first steps.", offered: [{ name: "Marketing", category: "Business", level: "Advanced" }, { name: "Pitch decks", category: "Business", level: "Intermediate" }], wanted: ["Spanish", "Data analysis"], availability: "Weekday afternoons", location: "San Francisco, CA", color: "sky" },
@@ -42,7 +44,10 @@
   function loadState() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORE));
-      if (saved && Array.isArray(saved.users) && Array.isArray(saved.requests)) return saved;
+      if (saved && Array.isArray(saved.users) && Array.isArray(saved.requests)) {
+        saved.session = localStorage.getItem(SESSION_STORE) || sessionStorage.getItem(SESSION_STORE) || saved.session || null;
+        return saved;
+      }
     } catch (error) {
       console.warn("SkillSwap demo data could not be loaded; restoring the sample data.", error);
     }
@@ -53,15 +58,52 @@
 
   function saveState(next = state) {
     try {
-      localStorage.setItem(STORE, JSON.stringify(next));
+      localStorage.setItem(STORE, JSON.stringify({ ...next, session: null }));
+      return true;
     } catch (error) {
       console.error("SkillSwap could not save demo data to localStorage.", error);
       toast("Your browser couldn't save this change. Check local storage settings.");
+      return false;
+    }
+  }
+
+  function persistSession(userId, remember = true) {
+    try {
+      localStorage.removeItem(SESSION_STORE);
+      sessionStorage.removeItem(SESSION_STORE);
+      if (userId) (remember ? localStorage : sessionStorage).setItem(SESSION_STORE, userId);
+      return true;
+    } catch (error) {
+      console.error("SkillSwap could not save the demo session.", error);
+      toast("Your browser couldn't save your session. Check its storage settings.");
+      return false;
     }
   }
 
   function currentUser() {
     return state.users.find(user => user.id === state.session) || null;
+  }
+
+  function toHex(bytes) {
+    return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function hashPassword(password, salt) {
+    if (!window.crypto?.subtle) throw new Error("Secure password hashing is unavailable in this browser context.");
+    const key = await window.crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+    const hash = await window.crypto.subtle.deriveBits({ name: "PBKDF2", salt: new TextEncoder().encode(salt), iterations: PASSWORD_ITERATIONS, hash: "SHA-256" }, key, 256);
+    return toHex(hash);
+  }
+
+  async function migrateLegacyPasswords() {
+    const legacyUsers = state.users.filter(user => user.password);
+    if (!legacyUsers.length) return;
+    for (const user of legacyUsers) {
+      user.passwordSalt = toHex(window.crypto.getRandomValues(new Uint8Array(16)));
+      user.passwordHash = await hashPassword(user.password, user.passwordSalt);
+      delete user.password;
+    }
+    saveState();
   }
 
   function userById(id) {
@@ -235,7 +277,7 @@
     const own = user?.id === viewed.id;
     const offered = viewed.offered.length ? viewed.offered.map(skill => `<div class="profile-skill"><div><strong>${esc(skill.name)}</strong><small>${esc(skill.category)} · ${esc(skill.level)}</small></div><span class="tag green">Can teach</span></div>`).join("") : `<div class="empty-state"><p>No teaching skills added yet.</p></div>`;
     const wanted = viewed.wanted.length ? viewed.wanted.map(skill => `<span class="tag">${esc(skill)}</span>`).join("") : `<span class="muted" style="font-size:11px">No learning goals added yet.</span>`;
-    const body = `<section class="card profile-hero"><div class="profile-cover"></div><div class="profile-main">${avatar(viewed, "lg")}<div class="profile-main-info"><h1>${esc(viewed.name)}</h1><p>${esc(viewed.major || "Student")} · ${esc(viewed.college || "College not added")}</p></div>${own ? `<button class="btn btn-outline btn-sm" data-action="edit-profile"><i class="bi bi-pencil"></i> Edit profile</button>` : user ? `<button class="btn btn-primary btn-sm" data-action="send-request" data-user="${esc(viewed.id)}"><i class="bi bi-arrow-left-right"></i> Request a swap</button>` : `<a class="btn btn-primary btn-sm" href="#/register">Join to request a swap</a>`}</div></section>
+    const body = `<section class="card profile-hero"><div class="profile-cover"></div><div class="profile-main">${avatar(viewed, "lg")}<div class="profile-main-info"><h1>${esc(viewed.name)}</h1><p>${esc(viewed.major || "Student")} · ${esc(viewed.college || "College not added")}${viewed.year ? ` · Year ${esc(viewed.year)}` : ""}</p></div>${own ? `<button class="btn btn-outline btn-sm" data-action="edit-profile"><i class="bi bi-pencil"></i> Edit profile</button>` : user ? `<button class="btn btn-primary btn-sm" data-action="send-request" data-user="${esc(viewed.id)}"><i class="bi bi-arrow-left-right"></i> Request a swap</button>` : `<a class="btn btn-primary btn-sm" href="#/register">Join to request a swap</a>`}</div></section>
       <div class="profile-columns"><div class="stack"><section class="card content-card"><div class="section-head"><div><h2 class="section-title">A little about ${own ? "me" : esc(viewed.name.split(" ")[0])}</h2></div></div><p class="bio-copy">${esc(viewed.bio || "This student hasn’t added a bio yet.")}</p><div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:18px;color:#737c90;font-size:10px"><span><i class="bi bi-geo-alt"></i> ${esc(viewed.location || "Location not added")}</span><span><i class="bi bi-clock"></i> ${esc(viewed.availability || "Availability flexible")}</span></div></section><section class="card content-card"><div class="section-head"><div><h2 class="section-title">Skills I can share</h2><p>Things I’d love to teach you.</p></div></div>${offered}</section></div><div class="stack"><section class="card content-card"><div class="section-head"><div><h2 class="section-title">Skills I want to learn</h2><p>Curiosity keeps us growing.</p></div></div><div class="student-skills">${wanted}</div></section><section class="card content-card"><h2 class="section-title">Learning preferences</h2><div class="profile-skill" style="margin-top:12px"><div><strong>Availability</strong><small>${esc(viewed.availability || "Flexible")}</small></div><i class="bi bi-calendar3 muted"></i></div><div class="profile-skill"><div><strong>Session style</strong><small>One-on-one, online or on campus</small></div><i class="bi bi-chat-dots muted"></i></div></section></div></div>`;
     return user ? shell("profile", body, own ? "My profile" : "Student profile") : publicShell(body);
   }
@@ -261,14 +303,26 @@
 
   function authPage(mode) {
     const isRegister = mode === "register";
-    const fields = isRegister ? `<div class="field"><label for="auth-name">Your name</label><div class="input-wrap"><i class="bi bi-person"></i><input id="auth-name" name="name" autocomplete="name" placeholder="e.g. Maya Patel" required></div><span class="error-text" data-error="name"></span></div><div class="field"><label for="auth-college">College or university</label><div class="input-wrap"><i class="bi bi-mortarboard"></i><input id="auth-college" name="college" autocomplete="organization" placeholder="Where do you study?" required></div><span class="error-text" data-error="college"></span></div>` : "";
-    return `<main class="auth-layout"><section class="auth-side"><a class="brand" href="#/"><span class="brand-mark"><i class="bi bi-arrow-left-right"></i></span><span>Skill<em>Swap</em></span></a><div class="auth-side-copy"><span class="eyebrow" style="color:#aaa5ff">Share Your Skills. Discover New Possibilities.</span><h1>Good things grow when we share them.</h1><p>Meet a community of curious students, trade what you know, and learn something new — together.</p></div><div class="auth-quote">“I came to learn a new skill. I left with a new friend and a lot more confidence.”<strong>— A SkillSwap student</strong></div></section><section class="auth-form-panel"><div class="auth-form"><a class="brand" href="#/" style="margin-bottom:36px"><span class="brand-mark"><i class="bi bi-arrow-left-right"></i></span><span>Skill<em>Swap</em></span></a><h2>${isRegister ? "Create your account" : "Welcome back"}</h2><p>${isRegister ? "A few details and you’re ready to find your learning people." : "Sign in and pick up where your curiosity left off."}</p><form class="auth-fields" data-form="${mode}" novalidate>${fields}<div class="field"><label for="auth-email">Student email</label><div class="input-wrap"><i class="bi bi-envelope"></i><input id="auth-email" name="email" type="email" autocomplete="email" placeholder="you@university.edu" required></div><span class="error-text" data-error="email"></span></div><div class="field"><label for="auth-password">Password</label><div class="password-control"><input id="auth-password" name="password" type="password" autocomplete="${isRegister ? "new-password" : "current-password"}" placeholder="${isRegister ? "At least 8 characters" : "Enter your password"}" required><button class="password-toggle" type="button" aria-label="Show password" data-action="toggle-password"><i class="bi bi-eye"></i></button></div><span class="error-text" data-error="password"></span></div>${isRegister ? `<div class="field"><label for="auth-major">What are you studying? <span class="muted">(optional)</span></label><div class="input-wrap"><i class="bi bi-book"></i><input id="auth-major" name="major" placeholder="e.g. Computer Science"></div></div>` : ""}<span class="error-text" data-error="form"></span><button class="btn btn-primary auth-submit" type="submit">${isRegister ? "Create my account" : "Log in"} <i class="bi bi-arrow-right"></i></button></form><div class="auth-switch">${isRegister ? `Already a member? <a href="#/login">Log in</a>` : `New to SkillSwap? <a href="#/register">Create an account</a>`}</div>${!isRegister ? `<div class="demo-note"><strong>Demo account</strong><br>maya@skillswap.demo &nbsp;·&nbsp; password: swap123</div>` : `<div class="demo-note">By joining, you agree to be kind, curious, and generous with what you know.</div>`}</div></section></main>`;
+    const fields = isRegister ? `<div class="field"><label for="auth-name">Full name</label><div class="input-wrap"><i class="bi bi-person"></i><input id="auth-name" name="name" autocomplete="name" placeholder="e.g. Maya Patel" required aria-describedby="error-name"></div><span class="error-text" id="error-name" data-error="name"></span></div>
+      <div class="field"><label for="auth-email">Email address</label><div class="input-wrap"><i class="bi bi-envelope"></i><input id="auth-email" name="email" type="email" autocomplete="email" placeholder="you@university.edu" required aria-describedby="error-email"></div><span class="error-text" id="error-email" data-error="email"></span></div>
+      <div class="field"><label for="auth-password">Password</label><div class="password-control"><input id="auth-password" name="password" type="password" autocomplete="new-password" placeholder="At least 8 characters, with a number" required aria-describedby="password-hint error-password"><button class="password-toggle" type="button" aria-label="Show password" data-action="toggle-password"><i class="bi bi-eye"></i></button></div><span class="auth-hint" id="password-hint">Use at least 8 characters, including a letter and a number.</span><span class="error-text" id="error-password" data-error="password"></span></div>
+      <div class="field"><label for="auth-confirm">Confirm password</label><div class="password-control"><input id="auth-confirm" name="confirmPassword" type="password" autocomplete="new-password" placeholder="Enter your password again" required aria-describedby="error-confirmPassword"></div><span class="error-text" id="error-confirmPassword" data-error="confirmPassword"></span></div>
+      <div class="field"><label for="auth-college">College name</label><div class="input-wrap"><i class="bi bi-mortarboard"></i><input id="auth-college" name="college" autocomplete="organization" placeholder="Where do you study?" required aria-describedby="error-college"></div><span class="error-text" id="error-college" data-error="college"></span></div>
+      <div class="field"><label for="auth-major">Branch / Department</label><div class="input-wrap"><i class="bi bi-book"></i><input id="auth-major" name="major" placeholder="e.g. Computer Science" required aria-describedby="error-major"></div><span class="error-text" id="error-major" data-error="major"></span></div>
+      <div class="field"><label for="auth-year">Year of study</label><select id="auth-year" name="year" required aria-describedby="error-year"><option value="">Select your year</option>${["1", "2", "3", "4", "5", "Graduate"].map(value => `<option value="${value}">${value === "Graduate" ? value : `${value}${value === "1" ? "st" : value === "2" ? "nd" : value === "3" ? "rd" : "th"} year`}</option>`).join("")}</select><span class="error-text" id="error-year" data-error="year"></span></div>` : `<div class="field"><label for="auth-email">Email address</label><div class="input-wrap"><i class="bi bi-envelope"></i><input id="auth-email" name="email" type="email" autocomplete="email" placeholder="you@university.edu" required aria-describedby="error-email"></div><span class="error-text" id="error-email" data-error="email"></span></div>
+      <div class="field"><label for="auth-password">Password</label><div class="password-control"><input id="auth-password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required aria-describedby="error-password"><button class="password-toggle" type="button" aria-label="Show password" data-action="toggle-password"><i class="bi bi-eye"></i></button></div><span class="error-text" id="error-password" data-error="password"></span></div>`;
+    const extra = isRegister ? "" : `<div class="auth-options"><label class="remember-option"><input name="remember" type="checkbox" checked> <span>Remember me</span></label><a href="#/forgot-password">Forgot password?</a></div>`;
+    return `<main class="auth-layout"><section class="auth-side"><a class="brand" href="#/"><span class="brand-mark"><i class="bi bi-arrow-left-right"></i></span><span>Skill<em>Swap</em></span></a><div class="auth-side-copy"><span class="eyebrow" style="color:#aaa5ff">Share Your Skills. Discover New Possibilities.</span><h1>Good things grow when we share them.</h1><p>Meet a community of curious students, trade what you know, and learn something new — together.</p></div><div class="auth-quote">“I came to learn a new skill. I left with a new friend and a lot more confidence.”<strong>— A SkillSwap student</strong></div></section><section class="auth-form-panel"><div class="auth-form"><a class="brand auth-mobile-brand" href="#/"><span class="brand-mark"><i class="bi bi-arrow-left-right"></i></span><span>Skill<em>Swap</em></span></a><h2>${isRegister ? "Create your account" : "Welcome back"}</h2><p>${isRegister ? "A few details and you’re ready to find your learning people." : "Sign in and pick up where your curiosity left off."}</p><form class="auth-fields" data-form="${mode}" novalidate>${fields}${extra}<span class="error-text" data-error="form" role="alert" aria-live="polite"></span><button class="btn btn-primary auth-submit" type="submit">${isRegister ? "Create my account" : "Log in"} <i class="bi bi-arrow-right"></i></button></form><div class="auth-switch">${isRegister ? `Already a member? <a href="#/login">Log in</a>` : `New to SkillSwap? <a href="#/register">Create an account</a>`}</div><div class="demo-note">${isRegister ? `Demo only: account details stay in this browser. Passwords are hashed locally; this is not production authentication.` : `<strong>Demo account</strong><br>maya@skillswap.demo &nbsp;·&nbsp; password: swap123<br><small>Demo only — not production authentication.</small>`}</div></div></section></main>`;
+  }
+
+  function forgotPasswordPage() {
+    return `<main class="auth-layout"><section class="auth-side"><a class="brand" href="#/"><span class="brand-mark"><i class="bi bi-arrow-left-right"></i></span><span>Skill<em>Swap</em></span></a><div class="auth-side-copy"><span class="eyebrow" style="color:#aaa5ff">Here for you</span><h1>A fresh start is just around the corner.</h1><p>Enter the email address linked to your account to see password recovery information.</p></div><div class="auth-quote">Your account is part of a local browser demo. No email service is connected.</div></section><section class="auth-form-panel"><div class="auth-form"><a class="brand auth-mobile-brand" href="#/"><span class="brand-mark"><i class="bi bi-arrow-left-right"></i></span><span>Skill<em>Swap</em></span></a><h2>Forgot your password?</h2><p>We’ll explain the next steps for this demo account.</p><form class="auth-fields" data-form="forgot-password" novalidate><div class="field"><label for="reset-email">Email address</label><div class="input-wrap"><i class="bi bi-envelope"></i><input id="reset-email" name="email" type="email" autocomplete="email" placeholder="you@university.edu" required aria-describedby="error-reset-email"></div><span class="error-text" id="error-reset-email" data-error="email"></span></div><span class="reset-message" data-error="form" role="status" aria-live="polite"></span><button class="btn btn-primary auth-submit" type="submit">Continue <i class="bi bi-arrow-right"></i></button></form><div class="auth-switch"><a href="#/login"><i class="bi bi-arrow-left"></i> Back to login</a></div><div class="demo-note">No reset email is sent and no password is changed. A secure backend is required to complete password recovery.</div></div></section></main>`;
   }
 
   function editProfileModal(user) {
     const offered = user.offered.map(skill => `${skill.name}|${skill.category}|${skill.level}`).join("\n");
     const wanted = user.wanted.join(", ");
-    const content = `<div class="modal-backdrop" data-action="backdrop-close"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><h2 id="modal-title">Edit your profile</h2><p>Help students find the right skill to swap with you.</p></div><button class="modal-close" data-action="close-modal" aria-label="Close"><i class="bi bi-x-lg"></i></button></div><form class="modal-form" data-form="profile"><div class="row"><div class="field"><label for="edit-name">Full name</label><input id="edit-name" name="name" value="${esc(user.name)}" required></div><div class="field"><label for="edit-college">College or university</label><input id="edit-college" name="college" value="${esc(user.college || "")}" required></div></div><div class="row"><div class="field"><label for="edit-major">What are you studying?</label><input id="edit-major" name="major" value="${esc(user.major || "")}" placeholder="e.g. Computer Science"></div><div class="field"><label for="edit-location">Your location</label><input id="edit-location" name="location" value="${esc(user.location || "")}" placeholder="City, State"></div></div><div class="field"><label for="edit-bio">A little about you</label><textarea id="edit-bio" name="bio" maxlength="280" placeholder="Tell people what you enjoy learning or teaching...">${esc(user.bio || "")}</textarea></div><div class="field"><label for="edit-offered">Skills you can teach <span class="muted">(one per line: skill | category | level)</span></label><textarea id="edit-offered" name="offered" placeholder="Python | Technology | Intermediate\nFigma | Design | Beginner">${esc(offered)}</textarea></div><div class="field"><label for="edit-wanted">Skills you want to learn <span class="muted">(comma separated)</span></label><input id="edit-wanted" name="wanted" value="${esc(wanted)}" placeholder="Java, French, Photography"></div><div class="field"><label for="edit-availability">Availability</label><select id="edit-availability" name="availability">${["Flexible", "Weekday mornings", "Weekday afternoons", "Weekday evenings", "Weekends"].map(value => `<option ${user.availability === value ? "selected" : ""}>${value}</option>`).join("")}</select></div><div class="modal-actions"><button class="btn btn-outline btn-sm" type="button" data-action="close-modal">Cancel</button><button class="btn btn-primary btn-sm" type="submit">Save changes</button></div></form></section></div>`;
+    const content = `<div class="modal-backdrop" data-action="backdrop-close"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><h2 id="modal-title">Edit your profile</h2><p>Help students find the right skill to swap with you.</p></div><button class="modal-close" data-action="close-modal" aria-label="Close"><i class="bi bi-x-lg"></i></button></div><form class="modal-form" data-form="profile"><div class="row"><div class="field"><label for="edit-name">Full name</label><input id="edit-name" name="name" value="${esc(user.name)}" required></div><div class="field"><label for="edit-college">College or university</label><input id="edit-college" name="college" value="${esc(user.college || "")}" required></div></div><div class="row"><div class="field"><label for="edit-major">Branch / Department</label><input id="edit-major" name="major" value="${esc(user.major || "")}" placeholder="e.g. Computer Science"></div><div class="field"><label for="edit-year">Year of study</label><select id="edit-year" name="year"><option value="">Select year</option>${["1", "2", "3", "4", "5", "Graduate"].map(value => `<option value="${value}" ${user.year === value ? "selected" : ""}>${value === "Graduate" ? value : `${value}${value === "1" ? "st" : value === "2" ? "nd" : value === "3" ? "rd" : "th"} year`}</option>`).join("")}</select></div></div><div class="row"><div class="field"><label for="edit-location">Your location</label><input id="edit-location" name="location" value="${esc(user.location || "")}" placeholder="City, State"></div><div class="field"><label for="edit-availability">Availability</label><select id="edit-availability" name="availability">${["Flexible", "Weekday mornings", "Weekday afternoons", "Weekday evenings", "Weekends"].map(value => `<option ${user.availability === value ? "selected" : ""}>${value}</option>`).join("")}</select></div></div><div class="field"><label for="edit-bio">A little about you</label><textarea id="edit-bio" name="bio" maxlength="280" placeholder="Tell people what you enjoy learning or teaching...">${esc(user.bio || "")}</textarea></div><div class="field"><label for="edit-offered">Skills you can teach <span class="muted">(one per line: skill | category | level)</span></label><textarea id="edit-offered" name="offered" placeholder="Python | Technology | Intermediate\nFigma | Design | Beginner">${esc(offered)}</textarea></div><div class="field"><label for="edit-wanted">Skills you want to learn <span class="muted">(comma separated)</span></label><input id="edit-wanted" name="wanted" value="${esc(wanted)}" placeholder="Java, French, Photography"></div><div class="modal-actions"><button class="btn btn-outline btn-sm" type="button" data-action="close-modal">Cancel</button><button class="btn btn-primary btn-sm" type="submit">Save changes</button></div></form></section></div>`;
     document.body.insertAdjacentHTML("beforeend", content);
     document.getElementById("edit-name")?.focus();
   }
@@ -283,13 +337,14 @@
       location.hash = "/login";
       return;
     }
-    if (["login", "register"].includes(page) && currentUser()) {
+    if (["login", "register", "forgot-password"].includes(page) && currentUser()) {
       location.hash = "/dashboard";
       return;
     }
     closeSidebar();
     if (page === "home" || page === "") app.innerHTML = landing();
     else if (page === "login" || page === "register") app.innerHTML = authPage(page);
+    else if (page === "forgot-password") app.innerHTML = forgotPasswordPage();
     else if (page === "dashboard") app.innerHTML = dashboard();
     else if (page === "discover") app.innerHTML = discover(params);
     else if (page === "profile") app.innerHTML = profile(params);
@@ -319,36 +374,90 @@
     if (input && "setAttribute" in input) input.setAttribute("aria-invalid", "true");
   }
 
-  function submitAuth(form, mode) {
+  async function submitAuth(form, mode) {
     clearErrors(form);
     const data = new FormData(form);
     const name = String(data.get("name") || "").trim();
     const email = String(data.get("email") || "").trim().toLowerCase();
     const password = String(data.get("password") || "");
+    const confirmPassword = String(data.get("confirmPassword") || "");
     let valid = true;
-    if (mode === "register" && name.length < 2) { showError(form, "name", "Please enter your name."); valid = false; }
-    if (mode === "register" && !String(data.get("college") || "").trim()) { showError(form, "college", "Please add your college or university."); valid = false; }
+    if (mode === "register" && name.length < 2) { showError(form, "name", "Enter your full name (at least 2 characters)."); valid = false; }
+    if (mode === "register" && !String(data.get("college") || "").trim()) { showError(form, "college", "Please add your college name."); valid = false; }
+    if (mode === "register" && !String(data.get("major") || "").trim()) { showError(form, "major", "Please add your branch or department."); valid = false; }
+    if (mode === "register" && !String(data.get("year") || "").trim()) { showError(form, "year", "Select your year of study."); valid = false; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showError(form, "email", "Enter a valid email address."); valid = false; }
     if (password.length < (mode === "register" ? 8 : 1)) { showError(form, "password", mode === "register" ? "Use at least 8 characters." : "Enter your password."); valid = false; }
+    if (mode === "register" && password.length >= 8 && (!/[a-z]/i.test(password) || !/\d/.test(password))) { showError(form, "password", "Include at least one letter and one number."); valid = false; }
+    if (mode === "register" && password !== confirmPassword) { showError(form, "confirmPassword", "Your passwords do not match."); valid = false; }
     if (!valid) return;
     if (mode === "register") {
       if (state.users.some(user => user.email.toLowerCase() === email)) { showError(form, "email", "An account with this email already exists."); return; }
-      const id = `student-${Date.now()}`;
-      const user = { id, name, email, password, college: String(data.get("college")).trim(), major: String(data.get("major") || "").trim(), bio: "", offered: [], wanted: [], availability: "Flexible", location: "", color: "lavender" };
-      state.users.push(user);
-      state.session = id;
-      state.notifications.push({ id: `n-${Date.now()}`, userId: id, kind: "tip", text: "Welcome to SkillSwap! Add your skills to help people find you.", createdAt: Date.now(), read: false });
+    }
+    const submitButton = form.querySelector('button[type="submit"]');
+    submitButton.disabled = true;
+    submitButton.setAttribute("aria-busy", "true");
+    submitButton.innerHTML = '<span class="auth-spinner" aria-hidden="true"></span> Please wait…';
+    try {
+      if (mode === "register") {
+        const id = `student-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const passwordSalt = toHex(window.crypto.getRandomValues(new Uint8Array(16)));
+        const passwordHash = await hashPassword(password, passwordSalt);
+        const user = { id, name, email, passwordSalt, passwordHash, college: String(data.get("college")).trim(), major: String(data.get("major")).trim(), year: String(data.get("year")), bio: "", offered: [], wanted: [], availability: "Flexible", location: "", color: "lavender" };
+        state.users.push(user);
+        state.notifications.push({ id: `n-${Date.now()}`, userId: id, kind: "tip", text: "Welcome to SkillSwap! Add your skills to help people find you.", createdAt: Date.now(), read: false });
+        if (!saveState()) {
+          state.users.pop();
+          state.notifications.pop();
+          showError(form, "form", "Your account could not be saved in this browser. Check storage settings and try again.");
+          return;
+        }
+        state.session = id;
+        persistSession(id, true);
+        navigate("dashboard");
+        toast("Welcome to SkillSwap! Your account is ready.");
+        return;
+      }
+
+      const user = state.users.find(entry => entry.email.toLowerCase() === email);
+      let authenticated = false;
+      if (user?.passwordHash && user.passwordSalt) authenticated = (await hashPassword(password, user.passwordSalt)) === user.passwordHash;
+      else if (user?.password) {
+        authenticated = user.password === password;
+        if (authenticated) {
+          user.passwordSalt = toHex(window.crypto.getRandomValues(new Uint8Array(16)));
+          user.passwordHash = await hashPassword(password, user.passwordSalt);
+          delete user.password;
+          saveState();
+        }
+      }
+      if (!authenticated) { showError(form, "form", "We couldn’t find that account and password combination."); return; }
+      state.session = user.id;
+      persistSession(user.id, data.get("remember") === "on");
       saveState();
       navigate("dashboard");
-      toast("Welcome to SkillSwap! Your account is ready.");
+      toast(`Welcome back, ${user.name.split(" ")[0]}!`);
+    } catch (error) {
+      console.error("SkillSwap authentication could not be completed.", error);
+      showError(form, "form", "Secure sign-in is unavailable in this browser. Open SkillSwap in a modern browser over HTTPS or localhost.");
+    } finally {
+      if (submitButton.isConnected) {
+        submitButton.disabled = false;
+        submitButton.removeAttribute("aria-busy");
+        submitButton.innerHTML = `${mode === "register" ? "Create my account" : "Log in"} <i class="bi bi-arrow-right"></i>`;
+      }
+    }
+  }
+
+  function submitPasswordReset(form) {
+    clearErrors(form);
+    const email = String(new FormData(form).get("email") || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      showError(form, "email", "Enter a valid email address.");
       return;
     }
-    const user = state.users.find(entry => entry.email.toLowerCase() === email && entry.password === password);
-    if (!user) { showError(form, "form", "We couldn’t find that account and password combination."); return; }
-    state.session = user.id;
-    saveState();
-    navigate("dashboard");
-    toast(`Welcome back, ${user.name.split(" ")[0]}!`);
+    const message = form.querySelector('[data-error="form"]');
+    message.textContent = "If an account exists for this address, password recovery can be completed when SkillSwap has a secure backend. No reset email has been sent.";
   }
 
   function addNotification(userId, kind, text, requestId) {
@@ -396,6 +505,7 @@
       name: String(data.get("name")).trim(),
       college: String(data.get("college")).trim(),
       major: String(data.get("major") || "").trim(),
+      year: String(data.get("year") || user.year || ""),
       location: String(data.get("location") || "").trim(),
       bio: String(data.get("bio") || "").trim(),
       offered,
@@ -419,6 +529,9 @@
     } else if (mode === "login" || mode === "register") {
       event.preventDefault();
       submitAuth(form, mode);
+    } else if (mode === "forgot-password") {
+      event.preventDefault();
+      submitPasswordReset(form);
     }
   });
 
@@ -448,6 +561,7 @@
     if (action === "menu") openSidebar();
     if (action === "logout") {
       state.session = null;
+      persistSession(null);
       saveState();
       location.hash = "/";
       toast("You’ve been logged out.");
@@ -501,7 +615,21 @@
       state = loadState();
       render();
     }
+    if (event.key === SESSION_STORE && event.newValue === null) {
+      sessionStorage.removeItem(SESSION_STORE);
+      state = loadState();
+      render();
+    }
   });
-  if (!location.hash) location.hash = currentUser() ? "/dashboard" : "/";
-  render();
+  (async () => {
+    try {
+      await migrateLegacyPasswords();
+      if (state.session && !localStorage.getItem(SESSION_STORE) && !sessionStorage.getItem(SESSION_STORE)) persistSession(state.session, true);
+    } catch (error) {
+      console.error("SkillSwap could not upgrade older demo credentials.", error);
+      toast("Older demo credentials could not be upgraded. Use a modern browser over HTTPS or localhost.");
+    }
+    if (!location.hash) location.hash = currentUser() ? "/dashboard" : "/";
+    render();
+  })();
 })();
